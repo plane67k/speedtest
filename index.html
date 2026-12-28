@@ -24,7 +24,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-title" content="Notch Speed">
 <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%20%22Notch%20Speed%22%2C%20%22short_name%22%3A%20%22Notch%20Speed%22%2C%20%22display%22%3A%20%22fullscreen%22%2C%20%22orientation%22%3A%20%22portrait%22%2C%20%22background_color%22%3A%20%22%23ffffff%22%2C%20%22theme_color%22%3A%20%22%231a73e8%22%2C%20%22start_url%22%3A%20%22.%22%2C%20%22scope%22%3A%20%22.%22%7D">
-<title>Internet speed test</title>
+<title>Speed Test</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   :root {
@@ -250,6 +250,108 @@
     .results { margin-top: 14px; }
     #startBtn { margin-top: 16px; padding: 12px 20px; }
   }
+
+  /* ---------- Apple HIG redesign ---------- */
+  body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text",
+         "Helvetica Neue", Arial, sans-serif;
+         -webkit-font-smoothing: antialiased; letter-spacing: -0.01em; }
+  :root {
+    --bg: color-mix(in srgb, var(--accent) 5%, #f2f2f7);
+    --surface: #ffffff;
+    --ink: #000000; --muted: rgba(60,60,67,.6);
+    --border: rgba(60,60,67,.18);
+    --track: rgba(120,120,128,.16);
+    --chip: rgba(120,120,128,.12);
+    --shadow: none;
+  }
+  body.dark {
+    --bg: color-mix(in srgb, var(--accent) 10%, #000000);
+    --surface: #1c1c1e;
+    --ink: #ffffff; --muted: rgba(235,235,245,.6);
+    --border: rgba(84,84,88,.5);
+    --track: rgba(120,120,128,.24);
+    --chip: rgba(120,120,128,.24);
+    --shadow: none;
+  }
+  #stage { background: var(--bg); }
+  .topRow { align-items: flex-end; margin: 2px 2px 14px; }
+  .topRow h1 { font-size: 34px; font-weight: 500; letter-spacing: -0.02em; }
+  .topActions { gap: 18px; padding-bottom: 5px; }
+  .iconBtn { background: none; border: 0; border-radius: 0; padding: 4px 0;
+    font-size: 17px; font-weight: 400; color: var(--accent); }
+  .iconBtn:active { opacity: .45; }
+  .card { background: var(--surface); border: 0; border-radius: 12px;
+    box-shadow: none; padding: 22px 18px 18px; }
+  #statusText { font-size: 15px; color: var(--muted); }
+  #phaseLabel { font-size: 13px; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--muted); }
+  #bigUnit { color: var(--muted); }
+  #scaleBar { height: 6px; border-radius: 3px; }
+  #scaleFill { border-radius: 3px; }
+  #scaleLabels { color: var(--muted); font-size: 11px; }
+  .results { border-top: .5px solid var(--border); padding-top: 14px; }
+  .result .k { font-size: 13px; color: var(--muted); text-transform: none;
+    letter-spacing: 0; }
+  .result .v { font-size: 24px; font-weight: 500; }
+  .result .u { color: var(--muted); }
+  #startBtn { border-radius: 12px; padding: 15px 20px; font-size: 17px;
+    font-weight: 500; letter-spacing: 0; text-transform: none; }
+  #startBtn:active { opacity: .75; transform: none; }
+  .note { font-size: 13px; color: var(--muted); }
+  .linkBtn { color: var(--accent); font-size: 15px; }
+  .label { font-size: 13px; font-weight: 400; text-transform: uppercase;
+    letter-spacing: .02em; color: var(--muted); margin: 26px 16px 7px; }
+  .histRow { background: var(--surface); border: 0; border-bottom: .5px solid var(--border);
+    border-radius: 0; padding: 12px 16px; margin: 0; font-size: 15px; }
+  .histRow:first-child { border-radius: 12px 12px 0 0; }
+  .histRow:last-child { border-radius: 0 0 12px 12px; border-bottom: 0; }
+  .histRow:only-child { border-radius: 12px; }
+  .emptyHist { background: var(--surface); border: 0; border-radius: 12px;
+    color: var(--muted); font-size: 15px; padding: 16px; }
+
+  /* iOS sheet + inset grouped settings */
+  #sheet { background: var(--bg); border: 0; border-radius: 12px 12px 0 0;
+    box-shadow: 0 -8px 40px rgba(0,0,0,.25); }
+  .sheetHead { display: grid; grid-template-columns: 64px 1fr 64px;
+    align-items: center; margin-bottom: 6px; }
+  .sheetHead h2 { text-align: center; font-size: 17px; font-weight: 500; margin: 0; }
+  #doneBtn { justify-self: end; background: none; border: 0; padding: 4px 0;
+    font: inherit; font-size: 17px; font-weight: 500; color: var(--accent); }
+  #doneBtn:active { opacity: .45; }
+  #sheet .sub { font-size: 13px; font-weight: 400; text-transform: uppercase;
+    letter-spacing: .02em; color: var(--muted); margin: 22px 16px 7px; }
+  #sheet .hint { font-size: 13px; color: var(--muted); margin: 7px 16px 0; }
+  #deviceSelect { background: var(--surface); border: 0; border-radius: 12px;
+    padding: 13px 16px; font-size: 17px; color: var(--ink); margin: 0; }
+  .seg { background: var(--chip); border: 0; border-radius: 9px; padding: 2px; }
+  .seg button { border-radius: 7px; font-size: 14px; padding: 7px 4px;
+    color: var(--ink); }
+  .seg button.on { background: var(--surface); color: var(--ink);
+    box-shadow: 0 1px 4px rgba(0,0,0,.14); }
+  body.dark .seg button.on { background: #636366; }
+  .colorRow { background: var(--surface); border-radius: 12px;
+    padding: 8px 16px; margin: 0; }
+  .colorRow label { font-size: 17px; color: var(--ink); }
+  #colorInput { width: 34px; height: 34px; border-radius: 50%; }
+  .swatches { padding: 4px 4px 0; }
+  .swatch { width: 30px; height: 30px; border: 0;
+    box-shadow: inset 0 0 0 .5px rgba(0,0,0,.12); }
+  .swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+  .ctl { background: var(--surface); padding: 11px 16px 13px; margin: 0;
+    border-bottom: .5px solid var(--border); }
+  .ctl:first-of-type { border-radius: 12px 12px 0 0; }
+  .ctl label { font-size: 15px; color: var(--ink); }
+  .ctl .val { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { accent-color: var(--accent); height: 30px; }
+  .btnRow { gap: 10px; margin-top: 22px; }
+  .btn { background: var(--surface); border: 0; border-radius: 12px;
+    padding: 13px 14px; font-size: 16px; color: var(--accent); }
+  .btn:active { opacity: .55; }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  @media (min-width: 980px) {
+    .topRow h1 { font-size: 40px; }
+    .card { border-radius: 16px; }
+  }
 </style>
 </head>
 <body>
@@ -268,7 +370,7 @@
 <div id="stage">
   <div class="wrap">
     <div class="topRow">
-      <h1>Internet speed test</h1>
+      <h1>Speed Test</h1>
       <button class="textBtn" id="themeBtn" type="button">Dark</button>
       <button class="textBtn" id="settingsBtn" type="button">Settings</button>
     </div>
@@ -349,7 +451,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyThe
 applyTheme();
 
 /* ================= loader calibration (curve 29.5, solid only) ================= */
-const DEFAULTS = { width: 162, depth: 33, curve: 29.5, gap: 3, weight: 3.5,
+const DEFAULTS = { width: 167, depth: 33, curve: 29.5, gap: 3, weight: 5.25,
                    glow: 4, speed: 1, offsetX: 0, offsetY: 0,
                    solidColor: "#1a73e8", drawNotch: true };
 let cal = { ...DEFAULTS };
@@ -822,7 +924,8 @@ function showSettings() {
                   "#12a5af","#202124","#f9ab00","#e8710a"];
   const themeIndex = { light: 0, dark: 1, system: 2 }[themePref];
   openSheet(`
-    <h2>Settings</h2>
+    <div class="sheetHead"><span></span><h2>Settings</h2>
+      <button id="doneBtn" type="button">Done</button></div>
     <p class="sub">Device</p>
     <select id="deviceSelect" aria-label="Device type">
       <option value="auto">Auto-detect</option>
