@@ -1,0 +1,893 @@
+<!doctype html>
+<!--
+  NOTCH SPEED — minimalist internet speed test, Google-style UI.
+  Pure HTML, one file. Save as notch-speed.html, open in Safari,
+  Share -> Add to Home Screen for fullscreen under your real notch.
+  Corner curve 29.5 default (best on iPhone 13).
+
+  The notch trace is the main progress indicator: chase while ping
+  is measured, fill for download, fill again for upload, snap to
+  the top-right corner when done. Loader color is yours to choose
+  (solid only). Light and dark mode. No emojis, no gradients.
+
+  Real measurements against Cloudflare's speed-test endpoints:
+  ping + jitter, streamed download, upload with progress.
+  A test moves roughly 10-80 MB depending on your connection.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
+<title>Internet speed test</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  :root {
+    --bg: #ffffff; --surface: #ffffff; --ink: #202124; --muted: #5f6368;
+    --border: #dadce0; --track: #e8eaed; --blue: #1a73e8; --blue-dark: #1765cc;
+    --chip: #f1f3f4; --shadow: 0 1px 2px rgba(60,64,67,.18), 0 1px 3px 1px rgba(60,64,67,.12);
+  }
+  body.dark {
+    --bg: #202124; --surface: #292a2d; --ink: #e8eaed; --muted: #9aa0a6;
+    --border: #3c4043; --track: #3c4043; --blue: #8ab4f8; --blue-dark: #aecbfa;
+    --chip: #3c4043; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 1px 3px 1px rgba(0,0,0,.3);
+  }
+  html, body { margin: 0; height: 100%; overscroll-behavior: none; }
+  body { background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    transition: background .25s ease, color .25s ease; }
+
+  /* ---------- notch trace: the main point ---------- */
+  #notchWrap { position: fixed; top: 0; left: 0; right: 0; z-index: 90; pointer-events: none; }
+  #fakeNotch { position: absolute; top: 0; left: 50%; background: #000;
+    transform: translate(calc(-50% + var(--ox,0px)), var(--oy,0px)); }
+  #traceSvg { position: absolute; top: 0; left: 50%; overflow: visible;
+    transform: translate(calc(-50% + var(--ox,0px)), var(--oy,0px)); }
+  #trace { fill: none; stroke-linecap: round; stroke-dasharray: 100;
+           stroke-dashoffset: 100; opacity: 0; transition: opacity .35s ease; }
+  #trace.on { opacity: 1; }
+  #tracePulse { fill: none; stroke: #fff; stroke-linecap: round; opacity: 0;
+                stroke-dasharray: 16 84; transition: opacity .25s ease; }
+  body.lightPulse #tracePulse { stroke: var(--ink); }
+  #tracePulse.on { opacity: .85; }
+  .mark { fill: #fff; stroke: #000; display: none; }
+  body.aligning .mark { display: block; }
+
+  #stage { position: fixed; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: calc(env(safe-area-inset-top, 0px) + 52px) 16px
+             calc(env(safe-area-inset-bottom, 0px) + 36px); }
+  .wrap { max-width: 560px; margin: 0 auto; }
+
+  .topRow { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .topRow h1 { font-size: 20px; font-weight: 500; margin: 0; flex: 1; letter-spacing: -.01em; }
+  .textBtn { appearance: none; border: 0; cursor: pointer; font: inherit;
+    font-size: 13.5px; font-weight: 500; color: var(--blue);
+    background: none; border-radius: 99px; padding: 8px 12px; }
+  .textBtn:hover { background: var(--chip); }
+
+  .card { background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: var(--shadow); padding: 26px 24px 22px;
+    transition: background .25s ease, border-color .25s ease; }
+  #statusText { text-align: center; color: var(--muted); font-size: 14px;
+    line-height: 1.55; min-height: 44px; }
+  #statusText b { color: var(--ink); font-weight: 500; }
+
+  /* gauge, like Google's, kept quiet so the notch leads */
+  #gaugeWrap { position: relative; width: 230px; height: 150px; margin: 10px auto 0; }
+  #gaugeSvg { width: 230px; height: 150px; display: block; }
+  #gaugeTrack { fill: none; stroke: var(--track); stroke-width: 11; stroke-linecap: round; }
+  #gaugeArc { fill: none; stroke: var(--loaderColor, #1a73e8); stroke-width: 11;
+    stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100;
+    transition: stroke-dashoffset .18s linear, stroke .25s ease; }
+  #gaugeCenter { position: absolute; left: 0; right: 0; bottom: 2px; text-align: center; }
+  #bigNumber { font-size: 52px; font-weight: 400; line-height: 1;
+    font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  #bigUnit { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+  /* activity scale bar */
+  #scale { margin: 20px 2px 4px; }
+  #scaleBar { position: relative; height: 6px; border-radius: 99px;
+    background: var(--track); }
+  #scaleFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+    border-radius: 99px; background: var(--loaderColor, #1a73e8);
+    transition: width .5s ease, background .25s ease; }
+  #scaleLabels { display: flex; justify-content: space-between; margin-top: 7px;
+    color: var(--muted); font-size: 10.5px; line-height: 1.3; text-align: center; }
+  #scaleLabels span { flex: 1; }
+  #scaleLabels span:first-child { text-align: left; }
+  #scaleLabels span:last-child { text-align: right; }
+
+  .results { display: flex; margin-top: 22px; border-top: 1px solid var(--border); }
+  .result { flex: 1; text-align: center; padding: 16px 4px 4px; }
+  .result + .result { border-left: 1px solid var(--border); }
+  .result .k { font-size: 12px; color: var(--muted); }
+  .result .v { font-size: 24px; font-weight: 500; margin-top: 4px;
+    font-variant-numeric: tabular-nums; }
+  .result .u { font-size: 11.5px; color: var(--muted); }
+  .result.live .k { color: var(--blue); font-weight: 500; }
+
+  #startBtn { display: block; width: 100%; appearance: none; border: 0; cursor: pointer;
+    font: inherit; font-size: 14px; font-weight: 500; letter-spacing: .06em;
+    text-transform: uppercase; color: #fff; background: var(--blue);
+    border-radius: 8px; padding: 15px 20px; margin-top: 24px;
+    transition: background .18s ease, opacity .18s ease; }
+  body.dark #startBtn { color: #202124; }
+  #startBtn:hover:not(:disabled) { background: var(--blue-dark); }
+  #startBtn:disabled { opacity: .55; cursor: default; }
+  .note { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 14px; }
+  .note a { color: var(--blue); text-decoration: none; }
+
+  .label { font-size: 12px; font-weight: 500; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .08em; margin: 26px 2px 9px; }
+  .histRow { display: flex; align-items: center; gap: 14px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 15px; margin: 8px 0; font-size: 13.5px;
+    animation: rise .3s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .histRow b { font-variant-numeric: tabular-nums; font-weight: 500; }
+  .histRow .when { color: var(--muted); margin-left: auto; font-size: 12px; white-space: nowrap; }
+  .empty { color: var(--muted); font-size: 13.5px; text-align: center; padding: 14px 6px; }
+
+  #toast { position: fixed; left: 50%; z-index: 95; opacity: 0; pointer-events: none;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+    transform: translateX(-50%) translateY(14px);
+    max-width: calc(100vw - 32px); text-align: center;
+    background: #202124; color: #e8eaed; font-weight: 500; font-size: 13.5px;
+    padding: 11px 18px; border-radius: 8px;
+    transition: opacity .28s ease, transform .28s ease; }
+  body.dark #toast { background: #e8eaed; color: #202124; }
+  #toast.show { opacity: 1; transform: translateX(-50%); }
+
+  /* sheets */
+  #sheetBack { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 70; display: none; }
+  #sheetBack.show { display: block; }
+  #sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 71; display: none;
+    max-height: 84dvh; overflow-y: auto; color: var(--ink); background: var(--surface);
+    border-top: 1px solid var(--border); border-radius: 16px 16px 0 0;
+    padding: 20px 22px calc(env(safe-area-inset-bottom,0px) + 22px); }
+  #sheet.show { display: block; }
+  #sheet h2 { margin: 0 0 6px; font-size: 19px; font-weight: 500; }
+  #sheet .sub { color: var(--muted); font-size: 13px; line-height: 1.55; margin: 0 0 8px; }
+  .btn { appearance: none; border: 0; cursor: pointer; font: inherit; font-weight: 500;
+    border-radius: 8px; padding: 10px 16px; font-size: 13.5px; color: var(--blue);
+    background: none; border: 1px solid var(--border); }
+  .btn.primary { background: var(--blue); color: #fff; border-color: transparent; }
+  body.dark .btn.primary { color: #202124; }
+  .btn.small { padding: 8px 13px; font-size: 13px; }
+  .segmented { position: relative; display: flex; background: var(--chip);
+    border-radius: 99px; padding: 3px; margin: 10px 0 4px; }
+  .segmented .thumb { position: absolute; top: 3px; bottom: 3px; left: 3px;
+    width: calc(33.333% - 3px); background: var(--surface); border-radius: 99px;
+    box-shadow: var(--shadow); transition: transform .26s ease; }
+  .segmented button { position: relative; z-index: 1; flex: 1; appearance: none;
+    border: 0; cursor: pointer; background: none; font: inherit; font-weight: 500;
+    font-size: 13.5px; padding: 9px 0; border-radius: 99px; color: var(--muted);
+    transition: color .2s; }
+  .segmented button.active { color: var(--ink); }
+  .ctl { margin: 13px 0; font-size: 14px; }
+  .ctl label { display: flex; justify-content: space-between; color: var(--muted); margin-bottom: 5px; }
+  .ctl label span:last-child { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--blue); height: 28px; }
+  .swatches { display: flex; gap: 9px; flex-wrap: wrap; }
+  .swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+  .swatch.sel { border-color: var(--ink); }
+  #cSolid { width: 52px; height: 36px; border: 1px solid var(--border);
+    border-radius: 8px; background: none; padding: 2px; cursor: pointer; vertical-align: middle; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
+
+  /* ---------- adaptive layout: notch / island / no-notch / desktop ---------- */
+  #stage { padding-left: max(16px, env(safe-area-inset-left, 0px));
+           padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  body.device-desktop #stage, body.device-none #stage {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 28px); }
+  body.device-island #stage {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 30px); }
+  .wrap { width: 100%; }
+  #deviceSelect { width: 100%; appearance: none; font: inherit; font-size: 14px;
+    color: var(--ink); background: var(--chip); border: 1px solid var(--border);
+    border-radius: 8px; padding: 11px 12px; margin: 6px 0 4px; }
+  @media (max-width: 380px) {
+    .card { padding: 22px 16px 18px; }
+    #gaugeWrap, #gaugeSvg { width: 205px; height: 136px; }
+    #bigNumber { font-size: 46px; }
+    .result .v { font-size: 20px; }
+    #scaleLabels { font-size: 9.5px; }
+    .topRow h1 { font-size: 18px; }
+  }
+  @media (min-width: 700px) {
+    .wrap { max-width: 640px; }
+    .card { padding: 32px 34px 26px; }
+    #gaugeWrap, #gaugeSvg { width: 272px; height: 176px; }
+    #bigNumber { font-size: 60px; }
+    .result .v { font-size: 27px; }
+  }
+  @media (min-width: 980px) {
+    #stage { padding-top: 44px; padding-bottom: 48px; }
+    .wrap { max-width: 980px; display: grid; gap: 0 26px;
+      grid-template-columns: minmax(0, 1.45fr) minmax(270px, .85fr);
+      grid-template-areas: "top top" "card label" "card history";
+      align-items: start; }
+    .topRow { grid-area: top; }
+    .card { grid-area: card; padding: 36px 40px 30px; }
+    .label { grid-area: label; margin-top: 6px; }
+    #history { grid-area: history; }
+    #gaugeWrap, #gaugeSvg { width: 300px; height: 194px; }
+    #bigNumber { font-size: 66px; }
+    #startBtn { max-width: 420px; margin-left: auto; margin-right: auto; }
+    .note { max-width: 520px; margin-left: auto; margin-right: auto; text-align: center; }
+  }
+  @media (min-width: 1280px) {
+    .wrap { max-width: 1080px; }
+    .card { padding: 40px 48px 34px; }
+  }
+  @media (max-height: 520px) and (orientation: landscape) {
+    #stage { padding-top: calc(env(safe-area-inset-top, 0px) + 30px); }
+    .card { padding: 18px 22px; }
+    #gaugeWrap, #gaugeSvg { width: 190px; height: 122px; }
+    #bigNumber { font-size: 42px; }
+    #statusText { min-height: 0; }
+    #scale { display: none; }
+    .results { margin-top: 14px; }
+    #startBtn { margin-top: 16px; padding: 12px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="notchWrap">
+  <div id="fakeNotch"></div>
+  <svg id="traceSvg" aria-hidden="true">
+    <path id="trace" pathLength="100" d=""/>
+    <path id="tracePulse" pathLength="100" d=""/>
+    <circle class="mark" id="mark0" r="3.5"/>
+    <circle class="mark" id="mark50" r="3.5"/>
+    <circle class="mark" id="mark100" r="3.5"/>
+  </svg>
+</div>
+
+<div id="stage">
+  <div class="wrap">
+    <div class="topRow">
+      <h1>Internet speed test</h1>
+      <button class="textBtn" id="themeBtn" type="button">Dark</button>
+      <button class="textBtn" id="settingsBtn" type="button">Settings</button>
+    </div>
+
+    <section class="card">
+      <div id="statusText">Check your download, upload and latency.<br>
+        Watch the notch — it is the progress bar.</div>
+
+      <div id="gaugeWrap">
+        <svg id="gaugeSvg" viewBox="0 0 230 150" aria-hidden="true">
+          <path id="gaugeTrack" pathLength="100" d="M 18 138 A 97 97 0 0 1 212 138"/>
+          <path id="gaugeArc" pathLength="100" d="M 18 138 A 97 97 0 0 1 212 138"/>
+        </svg>
+        <div id="gaugeCenter">
+          <div id="bigNumber">—</div>
+          <div id="bigUnit">Mbps</div>
+        </div>
+      </div>
+
+      <div id="scale">
+        <div id="scaleBar"><div id="scaleFill"></div></div>
+        <div id="scaleLabels">
+          <span>Texting</span><span>Browsing</span><span>Audio</span>
+          <span>HD video</span><span>Video calls</span><span>4K</span>
+        </div>
+      </div>
+
+      <div class="results">
+        <div class="result" id="resDown">
+          <div class="k">Download</div><div class="v" id="vDown">—</div><div class="u">Mbps</div>
+        </div>
+        <div class="result" id="resUp">
+          <div class="k">Upload</div><div class="v" id="vUp">—</div><div class="u">Mbps</div>
+        </div>
+        <div class="result" id="resPing">
+          <div class="k">Latency</div><div class="v" id="vPing">—</div><div class="u">ms</div>
+        </div>
+      </div>
+
+      <button id="startBtn" type="button">Run speed test</button>
+      <p class="note">To run the test, you will be connected to Cloudflare's
+        nearest edge server. The test usually transfers less than 40 MB of data,
+        but may transfer more on fast connections.
+        <a href="#" id="shareLink">Share result</a></p>
+    </section>
+
+    <div class="label">History</div>
+    <div id="history"><div class="empty">No tests yet</div></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="sheetBack"></div>
+<section id="sheet"><div id="sheetBody"></div></section>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const trace = $("trace"), tracePulse = $("tracePulse");
+
+/* ================= theme: light / dark / system ================= */
+let themePref = localStorage.getItem("notchSpeed.theme") || "system";
+function applyTheme() {
+  const dark = themePref === "dark" ||
+    (themePref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.body.classList.toggle("dark", dark);
+  document.body.classList.toggle("lightPulse", !dark);
+  $("themeBtn").textContent = dark ? "Light" : "Dark";
+  document.querySelector('meta[name="theme-color"]')
+    .setAttribute("content", dark ? "#202124" : "#ffffff");
+}
+$("themeBtn").onclick = () => {
+  themePref = document.body.classList.contains("dark") ? "light" : "dark";
+  localStorage.setItem("notchSpeed.theme", themePref);
+  applyTheme();
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
+applyTheme();
+
+/* ================= loader calibration (curve 29.5, solid only) ================= */
+const DEFAULTS = { width: 162, depth: 33, curve: 29.5, gap: 3, weight: 3.5,
+                   glow: 4, speed: 1, offsetX: 0, offsetY: 0,
+                   solidColor: "#1a73e8", drawNotch: true };
+let cal = { ...DEFAULTS };
+try { Object.assign(cal, JSON.parse(localStorage.getItem("notchSpeed.cal") || "{}")); } catch (e) {}
+if (cal.curve === 28) cal.curve = 29.5;
+const standalone = window.navigator.standalone === true ||
+                   matchMedia("(display-mode: standalone)").matches;
+if (standalone) cal.drawNotch = false;
+let alignMode = false;
+function saveCal() { try { localStorage.setItem("notchSpeed.cal", JSON.stringify(cal)); } catch (e) {} }
+
+/* ================= device adaptation ================= */
+let devicePref = localStorage.getItem("notchSpeed.device") || "auto";
+function safeAreaTop() {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;top:0;left:0;width:0;" +
+    "height:env(safe-area-inset-top,0px);visibility:hidden";
+  document.body.appendChild(probe);
+  const h = probe.getBoundingClientRect().height;
+  probe.remove();
+  return h;
+}
+function detectDevice() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  if (w >= 900 || (!coarse && w >= 760)) return "desktop";
+  const sw = Math.min(screen.width, screen.height);
+  const sh = Math.max(screen.width, screen.height);
+  const islandScreens = [[393,852],[430,932],[402,874],[440,956],[420,912]];
+  if (islandScreens.some(([a,b]) => Math.abs(sw-a) <= 2 && Math.abs(sh-b) <= 2)) {
+    return "island";
+  }
+  if (coarse && safeAreaTop() > 20) return "notch";
+  if (coarse && w < 600 && h / Math.max(w,1) > 1.9) return "notch";
+  return "none";
+}
+function resolvedDevice() {
+  return devicePref === "auto" ? detectDevice() : devicePref;
+}
+function applyDevice() {
+  const mode = resolvedDevice();
+  document.body.classList.remove(
+    "device-notch","device-island","device-none","device-desktop");
+  document.body.classList.add("device-" + mode);
+  return mode;
+}
+window.addEventListener("resize", () => { applyDevice(); drawNotchTrace(); });
+window.addEventListener("orientationchange", () => {
+  setTimeout(() => { applyDevice(); drawNotchTrace(); }, 120);
+});
+function drawNotchTrace() {
+  const deviceMode = applyDevice();
+  const wt0 = cal.weight;
+  if (deviceMode === "none" || deviceMode === "desktop") {
+    // No notch to hug: the same trace becomes a clean top progress line.
+    const svg = $("traceSvg");
+    const W = window.innerWidth;
+    svg.setAttribute("width", W); svg.setAttribute("height", 8);
+    svg.setAttribute("viewBox", `0 0 ${W} 8`);
+    svg.style.left = "0";
+    svg.style.transform = "none";
+    const d = `M 0 4 L ${W} 4`;
+    trace.setAttribute("d", d); tracePulse.setAttribute("d", d);
+    tracePulse.style.strokeWidth = Math.max(1.2, wt0 * .55);
+    trace.style.stroke = cal.solidColor;
+    trace.style.strokeWidth = wt0;
+    trace.style.filter = cal.glow > 0
+      ? `drop-shadow(0 0 ${cal.glow}px ${cal.solidColor})` : "none";
+    document.documentElement.style.setProperty("--loaderColor", cal.solidColor);
+    $("fakeNotch").style.display = "none";
+    document.body.classList.toggle("aligning", alignMode);
+    return;
+  }
+  const island = deviceMode === "island";
+  const W = island ? Math.min(cal.width, 150) : cal.width;
+  const D = island ? Math.min(cal.depth + 4, 40) : cal.depth;
+  const gap = cal.gap, wt = cal.weight;
+  const yTop = island ? 11 : 0;
+  const R = Math.max(0, Math.min(cal.curve, D + gap, W / 2));
+  const svgW = W + 2 * gap + wt, svgH = yTop + D + gap + wt;
+  const x0 = gap + wt / 2, x1 = svgW - gap - wt / 2, yB = yTop + D + gap;
+  const svg = $("traceSvg");
+  svg.setAttribute("width", svgW); svg.setAttribute("height", svgH);
+  svg.setAttribute("viewBox", `0 0 ${svgW} ${svgH}`);
+  svg.style.left = "50%";
+  svg.style.setProperty("--ox", cal.offsetX + "px");
+  svg.style.setProperty("--oy", cal.offsetY + "px");
+  const d = `M ${x0} ${yTop} L ${x0} ${yB - R} Q ${x0} ${yB} ${x0 + R} ${yB} ` +
+            `L ${x1 - R} ${yB} Q ${x1} ${yB} ${x1} ${yB - R} L ${x1} ${yTop}`;
+  trace.setAttribute("d", d); tracePulse.setAttribute("d", d);
+  tracePulse.style.strokeWidth = Math.max(1.2, wt * .55);
+  trace.style.stroke = cal.solidColor;
+  trace.style.strokeWidth = wt;
+  trace.style.filter = cal.glow > 0
+    ? `drop-shadow(0 0 ${cal.glow}px ${cal.solidColor})` : "none";
+  document.documentElement.style.setProperty("--loaderColor", cal.solidColor);
+  const fake = $("fakeNotch");
+  fake.style.display = cal.drawNotch ? "block" : "none";
+  fake.style.width = W + "px"; fake.style.height = D + "px";
+  fake.style.top = yTop + "px";
+  fake.style.borderRadius = island ? `${D / 2}px` : `0 0 ${R}px ${R}px`;
+  fake.style.setProperty("--ox", cal.offsetX + "px");
+  fake.style.setProperty("--oy", cal.offsetY + "px");
+  [[$("mark0"),x0,yTop + 2],[$("mark50"),svgW/2,yB],[$("mark100"),x1,yTop + 2]]
+    .forEach(([el,cx,cy]) => { el.setAttribute("cx",cx); el.setAttribute("cy",cy); });
+  document.body.classList.toggle("aligning", alignMode);
+}
+
+/* ================= notch states ================= */
+let progress = 0, raf = null, pulseStart = 0, fadeTimer = null;
+let notchMode = "idle";
+function setProgress(p) {
+  progress = Math.max(0, Math.min(100, p));
+  trace.style.strokeDashoffset = 100 - progress;
+}
+function stopAnim() { if (raf) cancelAnimationFrame(raf); raf = null; }
+function showChase() {
+  notchMode = "chase"; stopAnim(); clearTimeout(fadeTimer);
+  trace.style.strokeDasharray = "24 76";
+  trace.classList.add("on"); tracePulse.classList.remove("on");
+  pulseStart = performance.now();
+  const frame = now => {
+    if (notchMode !== "chase") return;
+    trace.style.strokeDashoffset =
+      -((((now - pulseStart) / 1100) * cal.speed) % 1) * 100;
+    raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+}
+function showProgress(p) {
+  if (notchMode !== "progress") {
+    notchMode = "progress"; stopAnim(); clearTimeout(fadeTimer);
+    trace.style.strokeDasharray = "100";
+    trace.classList.add("on"); tracePulse.classList.add("on");
+    pulseStart = performance.now();
+    const frame = now => {
+      if (notchMode !== "progress") return;
+      tracePulse.style.strokeDashoffset =
+        -((((now - pulseStart) / 950) * cal.speed) % 1) * 100;
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+  }
+  setProgress(p);
+}
+function completeNotch() {
+  notchMode = "idle"; stopAnim();
+  trace.style.strokeDasharray = "100";
+  trace.classList.add("on"); tracePulse.classList.remove("on");
+  const from = progress, t0 = performance.now();
+  const frame = now => {
+    const k = Math.min(1, (now - t0) / 340);
+    setProgress(from + (100 - from) * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) { raf = requestAnimationFrame(frame); return; }
+    fadeTimer = setTimeout(() => {
+      if (!alignMode) { trace.classList.remove("on"); setProgress(0); }
+    }, 700);
+  };
+  raf = requestAnimationFrame(frame);
+}
+function hideNotch() {
+  notchMode = "idle"; stopAnim();
+  trace.style.strokeDasharray = "100";
+  tracePulse.classList.remove("on");
+  if (!alignMode) { trace.classList.remove("on"); setProgress(0); }
+}
+function previewTrace(holdMs = 1300) {
+  notchMode = "idle"; stopAnim();
+  trace.style.strokeDasharray = "100";
+  trace.classList.add("on"); tracePulse.classList.add("on");
+  const t0 = performance.now();
+  const frame = now => {
+    const k = Math.min(1, (now - t0) / 850);
+    setProgress(100 * (k < .5 ? 2*k*k : 1 - Math.pow(-2*k + 2, 2) / 2));
+    tracePulse.style.strokeDashoffset = -(((now - t0) / 950) % 1) * 100;
+    if (k < 1) { raf = requestAnimationFrame(frame); return; }
+    tracePulse.classList.remove("on");
+    if (alignMode) return;
+    fadeTimer = setTimeout(hideNotch, holdMs);
+  };
+  raf = requestAnimationFrame(frame);
+}
+let toastTimer;
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
+}
+
+/* ================= gauge + scale ================= */
+function setGauge(mbps) {
+  // log scale: 0..1000 Mbps across the arc
+  const frac = mbps <= 0 ? 0 : Math.min(1, Math.log10(mbps + 1) / 3);
+  $("gaugeArc").style.strokeDashoffset = 100 - frac * 100;
+}
+function setScale(downMbps) {
+  const stops = [0, 1, 3, 8, 25, 60]; // texting..4K thresholds
+  let frac = 0;
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (downMbps >= stops[i + 1]) frac = (i + 1) / (stops.length - 1);
+    else {
+      frac = (i + (downMbps - stops[i]) / (stops[i + 1] - stops[i])) /
+             (stops.length - 1);
+      break;
+    }
+    if (i === stops.length - 2) frac = 1;
+  }
+  $("scaleFill").style.width = Math.min(100, frac * 100) + "%";
+}
+const fmt = n => n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2);
+function setBig(value, unit) {
+  $("bigNumber").textContent = value;
+  $("bigUnit").textContent = unit;
+}
+function setStatus(html) { $("statusText").innerHTML = html; }
+function setLive(id) {
+  ["resDown","resUp","resPing"].forEach(x =>
+    $(x).classList.toggle("live", x === id));
+}
+
+/* ================= measurements ================= */
+let running = false, cancelTest = false, lastResult = null;
+let history = [];
+try { history = JSON.parse(localStorage.getItem("notchSpeed.history") || "[]"); } catch (e) {}
+
+async function measurePing() {
+  const samples = [];
+  for (let i = 0; i < 9 && !cancelTest; i++) {
+    const t0 = performance.now();
+    try {
+      await fetch("https://speed.cloudflare.com/__down?bytes=0&r=" + Math.random(),
+                  { cache: "no-store" });
+      samples.push(performance.now() - t0);
+    } catch (e) {
+      if (i > 2) break;
+      throw e;
+    }
+    showProgress((i + 1) / 9 * 100);
+    setBig(fmt(Math.min(...samples)), "ms latency");
+  }
+  samples.sort((a, b) => a - b);
+  const ping = samples[Math.floor(samples.length / 2)];
+  let jitter = 0;
+  for (let i = 1; i < samples.length; i++) {
+    jitter += Math.abs(samples[i] - samples[i - 1]);
+  }
+  jitter = samples.length > 1 ? jitter / (samples.length - 1) : 0;
+  return { ping, jitter };
+}
+async function measureDownload(seconds = 8) {
+  const ctl = new AbortController();
+  const res = await fetch(
+    "https://speed.cloudflare.com/__down?bytes=200000000&r=" + Math.random(),
+    { cache: "no-store", signal: ctl.signal });
+  if (!res.ok || !res.body) throw new Error("download endpoint " + res.status);
+  const reader = res.body.getReader();
+  let bytes = 0, lastUi = 0;
+  const t0 = performance.now();
+  const deadline = t0 + seconds * 1000;
+  try {
+    while (!cancelTest) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      const now = performance.now();
+      if (now - lastUi > 90) {
+        lastUi = now;
+        const mbps = bytes * 8 / ((now - t0) / 1000) / 1e6;
+        setBig(fmt(mbps), "Mbps download");
+        setGauge(mbps);
+        $("vDown").textContent = fmt(mbps);
+        showProgress(Math.min(100, (now - t0) / (seconds * 1000) * 100));
+      }
+      if (now >= deadline) break;
+    }
+  } finally {
+    try { ctl.abort(); } catch (e) {}
+    try { reader.cancel(); } catch (e) {}
+  }
+  const elapsed = Math.max(.2, (performance.now() - t0) / 1000);
+  return bytes * 8 / elapsed / 1e6;
+}
+function measureUpload(seconds = 8) {
+  return new Promise((resolve, reject) => {
+    const size = 40 * 1024 * 1024;
+    const data = new Uint8Array(size);
+    for (let i = 0; i < size; i += 65536) {
+      crypto.getRandomValues(data.subarray(i, Math.min(size, i + 65536)));
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "https://speed.cloudflare.com/__up?r=" + Math.random());
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    const t0 = performance.now();
+    let loaded = 0, settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      const elapsed = Math.max(.2, (performance.now() - t0) / 1000);
+      resolve(loaded * 8 / elapsed / 1e6);
+    };
+    const timer = setTimeout(() => { try { xhr.abort(); } catch (e) {} finish(); },
+                             seconds * 1000);
+    const cancelPoll = setInterval(() => {
+      if (cancelTest) {
+        clearInterval(cancelPoll); clearTimeout(timer);
+        try { xhr.abort(); } catch (e) {}
+        finish();
+      }
+    }, 200);
+    xhr.upload.onprogress = e => {
+      loaded = e.loaded;
+      const now = performance.now();
+      const elapsed = (now - t0) / 1000;
+      if (elapsed > .15) {
+        const mbps = loaded * 8 / elapsed / 1e6;
+        setBig(fmt(mbps), "Mbps upload");
+        setGauge(mbps);
+        $("vUp").textContent = fmt(mbps);
+      }
+      showProgress(Math.min(100, (now - t0) / (seconds * 1000) * 100));
+    };
+    xhr.onload = () => { clearTimeout(timer); clearInterval(cancelPoll);
+                         loaded = size; finish(); };
+    xhr.onerror = () => {
+      clearTimeout(timer); clearInterval(cancelPoll);
+      if (loaded > 0) finish();
+      else if (!settled) { settled = true; reject(new Error("upload failed")); }
+    };
+    xhr.onabort = () => { clearTimeout(timer); clearInterval(cancelPoll); finish(); };
+    xhr.send(data);
+  });
+}
+function verdictFor(down, ping) {
+  if (down >= 60) return "<b>Your Internet connection is very fast.</b><br>" +
+    "Your connection should be able to handle multiple devices streaming 4K video at the same time.";
+  if (down >= 25) return "<b>Your Internet connection is fast.</b><br>" +
+    "Your connection should be able to handle streaming HD video and video calls.";
+  if (down >= 10) return "<b>Your Internet connection is good.</b><br>" +
+    "Your connection should be able to handle streaming HD video.";
+  if (down >= 3) return "<b>Your Internet connection is slow.</b><br>" +
+    "Your connection should be able to handle web browsing and streaming audio.";
+  return "<b>Your Internet connection is very slow.</b><br>" +
+    "Your connection should be able to handle text messaging and light web browsing." +
+    (ping > 120 ? " Latency is high, so calls may lag." : "");
+}
+async function runTest() {
+  if (running) { cancelTest = true; return; }
+  running = true; cancelTest = false;
+  const btn = $("startBtn");
+  btn.textContent = "Stop";
+  ["vDown","vUp","vPing"].forEach(id => $(id).textContent = "—");
+  setGauge(0); setScale(0);
+  try {
+    setLive("resPing");
+    setStatus("Testing <b>latency</b>…");
+    showChase();
+    setBig("—", "ms latency");
+    const { ping, jitter } = await measurePing();
+    if (cancelTest) throw new Error("cancelled");
+    $("vPing").textContent = fmt(ping);
+
+    setLive("resDown");
+    setStatus("Testing <b>download</b> speed…");
+    showProgress(0);
+    const down = await measureDownload(8);
+    if (cancelTest) throw new Error("cancelled");
+    $("vDown").textContent = fmt(down);
+    setScale(down);
+
+    setLive("resUp");
+    setStatus("Testing <b>upload</b> speed…");
+    showProgress(0);
+    const up = await measureUpload(8);
+    if (cancelTest) throw new Error("cancelled");
+    $("vUp").textContent = fmt(up);
+
+    setLive(null);
+    setStatus(verdictFor(down, ping));
+    setBig(fmt(down), "Mbps download");
+    setGauge(down);
+    completeNotch();
+    lastResult = { ping, jitter, down, up, at: new Date().toISOString() };
+    history.unshift(lastResult);
+    history = history.slice(0, 12);
+    try { localStorage.setItem("notchSpeed.history", JSON.stringify(history)); } catch (e) {}
+    renderHistory();
+  } catch (e) {
+    hideNotch();
+    setLive(null);
+    if (e.message === "cancelled") {
+      setStatus("Test stopped.");
+      setBig("—", "Mbps");
+      setGauge(0);
+    } else {
+      setStatus("<b>The speed test failed.</b><br>" +
+        "The test server did not answer. Check your connection and try again.");
+      setBig("—", "Mbps");
+      setGauge(0);
+    }
+  } finally {
+    running = false;
+    btn.textContent = "Run speed test";
+  }
+}
+$("startBtn").onclick = runTest;
+$("shareLink").onclick = async e => {
+  e.preventDefault();
+  if (!lastResult) return toast("Run a test first");
+  const text = fmt(lastResult.down) + " Mbps down, " + fmt(lastResult.up) +
+               " Mbps up, " + fmt(lastResult.ping) + " ms latency";
+  try {
+    if (navigator.share) await navigator.share({ title: "Internet speed test", text });
+    else { await navigator.clipboard.writeText(text); toast("Result copied"); }
+  } catch (err) {}
+};
+function renderHistory() {
+  const box = $("history");
+  if (!history.length) {
+    box.innerHTML = `<div class="empty">No tests yet</div>`;
+    return;
+  }
+  box.innerHTML = "";
+  history.forEach(h => {
+    const row = document.createElement("div");
+    row.className = "histRow";
+    const when = new Date(h.at);
+    row.innerHTML =
+      `<span>Download <b>${fmt(h.down)}</b></span>` +
+      `<span>Upload <b>${fmt(h.up)}</b></span>` +
+      `<span>Latency <b>${fmt(h.ping)} ms</b></span>` +
+      `<span class="when">${when.toLocaleDateString()} ${when.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})}</span>`;
+    box.appendChild(row);
+  });
+}
+
+/* ================= settings ================= */
+$("settingsBtn").onclick = showSettings;
+$("sheetBack").onclick = closeSheet;
+function openSheet(html) {
+  $("sheetBody").innerHTML = html;
+  $("sheet").classList.add("show"); $("sheetBack").classList.add("show");
+}
+function closeSheet() {
+  $("sheet").classList.remove("show"); $("sheetBack").classList.remove("show");
+  if (alignMode) { alignMode = false; drawNotchTrace(); hideNotch(); }
+}
+function showSettings() {
+  const row = (key, label, min, max, step) => `
+    <div class="ctl"><label><span>${label}</span><span id="v_${key}">${cal[key]}</span></label>
+    <input type="range" id="c_${key}" min="${min}" max="${max}" step="${step}" value="${cal[key]}"></div>`;
+  const solids = ["#1a73e8","#0b8043","#e37400","#d93025","#9334e6",
+                  "#12a5af","#202124","#f9ab00","#e8710a"];
+  const themeIndex = { light: 0, dark: 1, system: 2 }[themePref];
+  openSheet(`
+    <h2>Settings</h2>
+    <p class="sub">Device</p>
+    <select id="deviceSelect" aria-label="Device type">
+      <option value="auto">Auto-detect</option>
+      <option value="notch">Notch phone</option>
+      <option value="island">Dynamic Island</option>
+      <option value="none">No notch</option>
+      <option value="desktop">Desktop</option>
+    </select>
+    <p class="sub" style="margin-top:16px">Theme</p>
+    <div class="segmented" id="themeSeg">
+      <div class="thumb" style="transform:translateX(${themeIndex * 100}%)"></div>
+      <button type="button" data-theme="light" class="${themePref==="light"?"active":""}">Light</button>
+      <button type="button" data-theme="dark" class="${themePref==="dark"?"active":""}">Dark</button>
+      <button type="button" data-theme="system" class="${themePref==="system"?"active":""}">System</button>
+    </div>
+    <div class="ctl" style="margin-top:20px"><label><span>Loading color</span></label>
+      <div style="display:flex;align-items:center;gap:12px">
+        <input type="color" id="cSolid" value="${cal.solidColor}" aria-label="Loading color">
+        <span style="color:var(--muted);font-size:13px">Pick any solid color for the notch trace</span>
+      </div>
+      <div class="swatches" style="margin-top:12px">${solids.map(c =>
+        `<button type="button" class="swatch solidSwatch${cal.solidColor===c?" sel":""}" data-color="${c}"
+           style="background:${c}" aria-label="Color ${c}"></button>`).join("")}
+      </div>
+    </div>
+    ${row("width","Notch width",130,200,.5)}
+    ${row("depth","Notch depth",26,44,.5)}
+    ${row("curve","Corner curve",0,40,.5)}
+    ${row("gap","Gap from notch",0,10,.5)}
+    ${row("weight","Line weight",1.5,7,.25)}
+    ${row("glow","Glow",0,14,.5)}
+    ${row("speed","Pulse speed",.4,2.2,.1)}
+    ${row("offsetX","Nudge left / right",-12,12,.5)}
+    ${row("offsetY","Nudge up / down",-6,16,.5)}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+      <button class="btn ${alignMode ? "primary" : ""} small" id="cAlign">Align mode: ${alignMode ? "on" : "off"}</button>
+      <button class="btn small" id="cTest">Test trace</button>
+      <button class="btn small" id="cDraw">Draw notch: ${cal.drawNotch ? "on" : "off"}</button>
+      <button class="btn small" id="cReset">Reset iPhone 13</button>
+    </div>`);
+  const deviceSelect = $("deviceSelect");
+  deviceSelect.value = devicePref;
+  deviceSelect.onchange = () => {
+    devicePref = deviceSelect.value;
+    localStorage.setItem("notchSpeed.device", devicePref);
+    applyDevice(); drawNotchTrace(); previewTrace(1200);
+  };
+  $("themeSeg").querySelectorAll("button").forEach(btn => {
+    btn.onclick = () => {
+      themePref = btn.dataset.theme;
+      localStorage.setItem("notchSpeed.theme", themePref);
+      applyTheme(); showSettings();
+    };
+  });
+  for (const key of ["width","depth","curve","gap","weight","glow","speed","offsetX","offsetY"]) {
+    $("c_" + key).oninput = e => {
+      cal[key] = +e.target.value; $("v_" + key).textContent = cal[key];
+      saveCal(); drawNotchTrace();
+      if (alignMode) { trace.classList.add("on"); setProgress(100); }
+      else previewTrace(900);
+    };
+  }
+  $("sheetBody").querySelectorAll(".solidSwatch").forEach(el => {
+    el.onclick = () => {
+      cal.solidColor = el.dataset.color;
+      saveCal(); drawNotchTrace(); previewTrace(900); showSettings();
+    };
+  });
+  $("cSolid").oninput = e => {
+    cal.solidColor = e.target.value;
+    saveCal(); drawNotchTrace(); previewTrace(900);
+  };
+  $("cAlign").onclick = () => {
+    alignMode = !alignMode; drawNotchTrace();
+    if (alignMode) { stopAnim(); notchMode = "idle";
+      trace.style.strokeDasharray = "100";
+      trace.classList.add("on"); setProgress(100); }
+    else hideNotch();
+    showSettings();
+  };
+  $("cTest").onclick = () => {
+    if (alignMode) { alignMode = false; drawNotchTrace(); }
+    previewTrace(1400);
+  };
+  $("cDraw").onclick = () => {
+    cal.drawNotch = !cal.drawNotch; saveCal(); drawNotchTrace(); showSettings();
+  };
+  $("cReset").onclick = () => {
+    cal = { ...DEFAULTS, drawNotch: !standalone };
+    saveCal(); drawNotchTrace(); previewTrace(1200); showSettings();
+  };
+  previewTrace(1200);
+}
+
+/* ================= go ================= */
+drawNotchTrace();
+renderHistory();
+setTimeout(() => previewTrace(1500), 450);
+</script>
+</body>
+</html>
